@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="mms-cache" path="mms/" />
+    <files-path name="mms-files" path="mms/" />
+</paths>
