@@ -369,6 +369,14 @@ class SmsViewModel(
         viewModelScope.launch(Dispatchers.IO) { repository.markThreadRead(conversation.threadId) }
     }
 
+    /** Notification tap. The thread may not be in the loaded list yet on a cold start; the next refresh fills it. */
+    fun openFromNotification(threadId: Long, address: String) {
+        val conversations = _ui.value.conversations
+        val known = conversations.firstOrNull { threadId > 0L && it.threadId == threadId }
+            ?: conversations.firstOrNull { address.isNotBlank() && PhoneNumbers.sameAddress(it.address, address) }
+        openThread(known ?: Conversation(threadId, address, "", 0L, 0, 0))
+    }
+
     fun closeThread() {
         _draftImage.value = null
         threadLimit = ThreadWindow.PAGE

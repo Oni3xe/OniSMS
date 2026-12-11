@@ -15,7 +15,9 @@ import com.oni3xe.cybrsms.data.MmsBitmap
 import com.oni3xe.cybrsms.data.MmsImageBudget
 import com.oni3xe.cybrsms.data.MmsPdu
 import com.oni3xe.cybrsms.data.MmsRepository
+import com.oni3xe.cybrsms.data.MmsSendResult
 import com.oni3xe.cybrsms.data.SmsInboxEvents
+import com.oni3xe.cybrsms.notify.IncomingNotifier
 import com.oni3xe.cybrsms.sms.MmsStatusReceiver
 import com.oni3xe.cybrsms.sms.holdsDefaultSmsRole
 import java.io.File
@@ -126,16 +128,17 @@ internal object MmsTransfer {
 
     fun onSent(context: Context, intent: Intent, code: Int) {
         val id = intent.getLongExtra(EXTRA_ID, 0L)
+        val response = intent.getByteArrayExtra(MmsSendResult.EXTRA_MMS_DATA)
         release(context, intent)
-        MmsRepository(context).updateBox(id, sentBox(code))
+        MmsRepository(context).updateBox(id, sentBox(code, response))
         SmsInboxEvents.notifyChanged()
     }
 
     /**
-     * Final box for an outgoing MMS. Only the platform's sent result decides it: RESULT_OK is
-     * sent, every SmsManager.MMS_ERROR_* code is failed.
+     * Final box for an outgoing MMS. The platform's sent result decides it: RESULT_OK is sent and an
+     * SmsManager.MMS_ERROR_* code is failed, unless the carrier's m-send.conf in [response] says Ok.
      */
-    fun sentBox(code: Int): Int = if (code == Activity.RESULT_OK) {
+    fun sentBox(code: Int, response: ByteArray? = null): Int = if (MmsSendResult.isSent(code, response)) {
         Telephony.Mms.MESSAGE_BOX_SENT
     } else {
         Telephony.Mms.MESSAGE_BOX_FAILED
@@ -143,12 +146,19 @@ internal object MmsTransfer {
 
     private fun storeRetrieved(context: Context, message: MmsPdu.Message, fromHint: String) {
         val address = message.from.ifBlank { fromHint }.substringBefore('/').substringBefore(';').trim()
+        var thread = 0L
         if (address.isNotBlank()) {
-            val thread = MmsRepository.threadId(context, address)
+            thread = MmsRepository.threadId(context, address)
             if (thread > 0L) ConversationMetas.get(context).unarchiveBlocking(thread)
         }
         val id = MmsRepository(context).insertRetrieved(message, fromHint)
-        if (id > 0L) SmsInboxEvents.notifyChanged()
+        if (id > 0L) {
+            SmsInboxEvents.notifyChanged()
+            val text = message.text.ifBlank { message.subject }
+            runCatching {
+                IncomingNotifier.post(context, address, text, hasImage = message.image != null, threadId = thread, date = System.currentTimeMillis())
+            }
+        }
     }
 
     fun prepare(context: Context, uri: Uri): ByteArray? {
@@ -186,7 +196,8 @@ internal object MmsTransfer {
         file.writeBytes(pdu)
         val uri = MmsFiles.uri(context, file)
         MmsFiles.grant(context, uri)
-        val pending = pending(context, ACTION_SENT, id.toInt()) {
+        // Mutable so the platform can fill in the carrier's m-send.conf; the intent is explicit, so only this receiver runs.
+        val pending = pending(context, ACTION_SENT, id.toInt(), mutable = true) {
             putExtra(EXTRA_ID, id)
             putExtra(EXTRA_PATH, file.absolutePath)
             putExtra(EXTRA_URI, uri.toString())
@@ -201,9 +212,20 @@ internal object MmsTransfer {
         if (!path.isNullOrBlank()) runCatching { File(path).delete() }
     }
 
-    private fun pending(context: Context, action: String, request: Int, fill: Intent.() -> Unit): PendingIntent {
+    private fun pending(
+        context: Context,
+        action: String,
+        request: Int,
+        mutable: Boolean = false,
+        fill: Intent.() -> Unit,
+    ): PendingIntent {
         val intent = Intent(context, MmsStatusReceiver::class.java).setAction(action).apply(fill)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val kind = when {
+            !mutable -> PendingIntent.FLAG_IMMUTABLE
+            Build.VERSION.SDK_INT >= 31 -> PendingIntent.FLAG_MUTABLE
+            else -> 0
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or kind
         return PendingIntent.getBroadcast(context, request, intent, flags)
     }
 

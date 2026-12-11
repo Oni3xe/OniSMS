@@ -3,6 +3,7 @@ package com.oni3xe.cybrsms.ui
 import android.Manifest
 import android.app.Activity
 import android.app.role.RoleManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -96,6 +97,7 @@ import com.oni3xe.cybrsms.data.MmsBitmap
 import com.oni3xe.cybrsms.data.RelativeTime
 import com.oni3xe.cybrsms.data.SmsMessage
 import com.oni3xe.cybrsms.data.SmsSegments
+import com.oni3xe.cybrsms.notify.NotifyPolicy
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -163,6 +165,19 @@ private fun SmsScaffold(vm: SmsViewModel, onResumeRole: () -> Unit, theme: Chrom
         pendingSave = null
         if (granted && pending != null) vm.save(pending.first, pending.second)
         else if (pending != null) vm.showError("STORAGE PERMISSION REQUIRED")
+    }
+    val notifyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    // Alerts only matter once OniSMS is the default app and receives messages. Ask once; a no keeps the app working.
+    LaunchedEffect(ui.isDefault) {
+        val prefs = context.getSharedPreferences("onisms_prefs", Context.MODE_PRIVATE)
+        val granted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (NotifyPolicy.shouldPromptPermission(Build.VERSION.SDK_INT, granted, prefs.getBoolean("asked_notifications", false), ui.isDefault)) {
+            prefs.edit().putBoolean("asked_notifications", true).apply()
+            notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.attach(uri)
