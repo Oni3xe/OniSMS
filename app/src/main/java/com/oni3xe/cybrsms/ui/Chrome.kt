@@ -175,4 +175,4 @@ fun SmsBodyField(
 
 @Composable
 fun rememberSmsTheme(): ChromekitThemeState =
-    com.oni3xe.chromekit.theme.rememberChromekitThemeState(allowDebug = BuildConfig.DEBUG)
+    com.oni3xe.chromekit.theme.rememberChromekitThemeState(allowDebug = BuildConfig.DEBUG || BuildConfig.TRUST_BOX_SIGNED_LAUNCHER)
