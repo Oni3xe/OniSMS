@@ -18,6 +18,9 @@ android {
     compileSdk = 37
 
     defaultConfig {
+        // The launcher is still signed with the box debug key and ChromeKit has no release pin yet, so release
+        // builds must trust that key or theme/wallpaper sync fails closed. Set false once the launcher has a pinned release key.
+        buildConfigField("boolean", "TRUST_BOX_SIGNED_LAUNCHER", "true")
         applicationId = "com.oni3xe.onisms"
         minSdk = 26
         targetSdk = 37
