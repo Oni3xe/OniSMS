@@ -3,6 +3,7 @@ package com.oni3xe.cybrsms.ui
 import android.Manifest
 import android.app.Activity
 import android.app.role.RoleManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -75,8 +76,11 @@ import com.oni3xe.chromekit.HudFormRow
 import com.oni3xe.chromekit.hudScrollbar
 import com.oni3xe.chromekit.HudList
 import com.oni3xe.chromekit.HudListRow
-import com.oni3xe.chromekit.HudMainDock
 import com.oni3xe.chromekit.HudMoreItem
+import com.oni3xe.chromekit.HudPaneNav
+import com.oni3xe.chromekit.HudPaneScaffold
+import com.oni3xe.chromekit.HudChamferButton
+import com.oni3xe.chromekit.HudBadge
 import com.oni3xe.chromekit.HudNavTabs
 import com.oni3xe.chromekit.HudRowTab
 import com.oni3xe.chromekit.HudTextField
@@ -92,10 +96,12 @@ import com.oni3xe.chromekit.theme.LocalButtonSize
 import com.oni3xe.cybrsms.data.Conversation
 import com.oni3xe.cybrsms.data.Conversations
 import com.oni3xe.cybrsms.data.InboxTab
+import com.oni3xe.cybrsms.data.InboxRules
 import com.oni3xe.cybrsms.data.MmsBitmap
 import com.oni3xe.cybrsms.data.RelativeTime
 import com.oni3xe.cybrsms.data.SmsMessage
 import com.oni3xe.cybrsms.data.SmsSegments
+import com.oni3xe.cybrsms.notify.NotifyPolicy
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -164,6 +170,19 @@ private fun SmsScaffold(vm: SmsViewModel, onResumeRole: () -> Unit, theme: Chrom
         if (granted && pending != null) vm.save(pending.first, pending.second)
         else if (pending != null) vm.showError("STORAGE PERMISSION REQUIRED")
     }
+    val notifyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    // Alerts only matter once OniSMS is the default app and receives messages. Ask once; a no keeps the app working.
+    LaunchedEffect(ui.isDefault) {
+        val prefs = context.getSharedPreferences("onisms_prefs", Context.MODE_PRIVATE)
+        val granted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (NotifyPolicy.shouldPromptPermission(Build.VERSION.SDK_INT, granted, prefs.getBoolean("asked_notifications", false), ui.isDefault)) {
+            prefs.edit().putBoolean("asked_notifications", true).apply()
+            notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.attach(uri)
     }
@@ -206,6 +225,33 @@ private fun SmsScaffold(vm: SmsViewModel, onResumeRole: () -> Unit, theme: Chrom
         }
     }
     val dirty = composerDirty(ui, draft != null)
+    // System Back on the panes (detail pages and menus handle their own first): Settings or another pane
+    // goes home to Chats, Chats asks before leaving.
+    var exitAsk by remember { mutableStateOf(false) }
+    BackHandler(enabled = ui.screen == SmsScreen.Inbox && ui.menu == null && viewer == null && !exitAsk) {
+        when (SmsNav.back(ui)) {
+            is HudPaneNav.Back.To -> vm.setTab(InboxTab.All)
+            HudPaneNav.Back.ConfirmExit -> exitAsk = true
+            HudPaneNav.Back.Pop -> Unit
+        }
+    }
+    val alertsOn = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+    val onAlerts: () -> Unit = {
+        val prefs = context.getSharedPreferences("onisms_prefs", Context.MODE_PRIVATE)
+        val granted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!granted && !prefs.getBoolean("asked_notifications", false)) {
+            prefs.edit().putBoolean("asked_notifications", true).apply()
+            notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            runCatching {
+                context.startActivity(
+                    Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         when (ui.screen) {
@@ -215,7 +261,7 @@ private fun SmsScaffold(vm: SmsViewModel, onResumeRole: () -> Unit, theme: Chrom
             SmsScreen.Compose -> NewMessagePage(
                 vm, ui, draft != null, draftPreview, dirty, requestDefaultRole, onAttach,
             )
-            SmsScreen.Inbox -> InboxScreen(vm, ui, theme, requestSmsPermissions, requestDefaultRole) {
+            SmsScreen.Inbox -> InboxScreen(vm, ui, theme, alertsOn, onAlerts, requestSmsPermissions, requestDefaultRole) {
                 contactsLauncher.launch(Manifest.permission.READ_CONTACTS)
             }
         }
@@ -230,6 +276,9 @@ private fun SmsScaffold(vm: SmsViewModel, onResumeRole: () -> Unit, theme: Chrom
         val menu = ui.menu
         if (menu != null && viewer == null) {
             MenuHost(menu, vm, savePart)
+        }
+        if (exitAsk) {
+            ExitConfirm(onStay = { exitAsk = false }, onExit = { (context as? Activity)?.finish() })
         }
     }
 }
@@ -246,30 +295,30 @@ private fun MenuHost(
         when (menu) {
             is SmsMenu.Conversation -> {
                 MenuLabel(menu.label.uppercase())
-                HudWindowButton(if (menu.pinned) "Unpin" else "Pin", onClick = { vm.pin(menu.threadId, !menu.pinned) })
-                HudWindowButton(if (menu.archived) "Unarchive" else "Archive", onClick = { vm.archive(menu.threadId, !menu.archived) })
-                HudWindowButton("Delete", onClick = { vm.askDeleteThread(menu.threadId, menu.label) })
-                HudWindowButton("Back", onClick = vm::dismissMenu)
+                HudChamferButton(if (menu.pinned) "Unpin" else "Pin", onClick = { vm.pin(menu.threadId, !menu.pinned) })
+                HudChamferButton(if (menu.archived) "Unarchive" else "Archive", onClick = { vm.archive(menu.threadId, !menu.archived) })
+                HudChamferButton("Delete", onClick = { vm.askDeleteThread(menu.threadId, menu.label) })
+                HudChamferButton("Back", onClick = vm::dismissMenu)
             }
             is SmsMenu.Message -> {
                 MenuLabel(if (menu.message.hasImage()) "IMAGE" else "MESSAGE")
                 if (menu.message.hasImage()) {
-                    HudWindowButton("Save", onClick = { savePart(menu.message.partId, menu.message.mime) })
+                    HudChamferButton("Save", onClick = { savePart(menu.message.partId, menu.message.mime) })
                 } else if (menu.message.body.isNotEmpty()) {
-                    HudWindowButton("Copy", onClick = {
+                    HudChamferButton("Copy", onClick = {
                         val board = context.getSystemService(android.content.ClipboardManager::class.java)
                         board?.setPrimaryClip(android.content.ClipData.newPlainText("message", menu.message.body))
                         vm.dismissMenu()
                     })
                 }
-                HudWindowButton("Delete", onClick = { vm.askDeleteMessage(menu.message) })
-                HudWindowButton("Back", onClick = vm::dismissMenu)
+                HudChamferButton("Delete", onClick = { vm.askDeleteMessage(menu.message) })
+                HudChamferButton("Back", onClick = vm::dismissMenu)
             }
             is SmsMenu.Confirm -> {
                 MenuLabel(menu.title)
                 Text(menu.body, style = CybrTheme.tokens.type.caption, color = CybrTheme.tokens.colors.textMuted)
-                HudWindowButton("Back", onClick = vm::dismissMenu)
-                HudWindowButton("Delete", onClick = vm::confirmYes)
+                HudChamferButton("Back", onClick = vm::dismissMenu)
+                HudChamferButton("Delete", filled = true, onClick = vm::confirmYes)
             }
         }
     }
@@ -280,6 +329,8 @@ private fun InboxScreen(
     vm: SmsViewModel,
     ui: SmsUi,
     theme: ChromekitThemeState,
+    alertsOn: Boolean,
+    onAlerts: () -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestDefault: () -> Unit,
     onRequestContacts: () -> Unit,
@@ -305,11 +356,14 @@ private fun InboxScreen(
         onRequestContacts = onRequestContacts,
         onDismissContacts = vm::dismissContacts,
         onDismissError = vm::dismissError,
-        settings = { SmsSettingsPage(theme, Modifier.fillMaxSize()) },
+        settings = { SmsSettingsPage(theme, Modifier.fillMaxSize(), alertsOn = alertsOn, onAlerts = onAlerts) },
     )
 }
 
-/** Inbox: FAV ALL ARC, Settings at the far right, dock [ CREATE ] [ MORE ]. */
+/**
+ * Inbox: header, then the command strip (CHATS / PINNED / ARCHIVE) over a swipeable pager, and the deck bar
+ * (active thread + Create + More) docked under every pane. Settings is the Chats pane's last sub-tab.
+ */
 @Composable
 internal fun InboxContent(
     ui: SmsUi,
@@ -334,40 +388,74 @@ internal fun InboxContent(
         ui.isDefault -> "DEFAULT ${ui.visible.size}"
         else -> "${ui.visible.size}"
     }
-    Column(Modifier.fillMaxSize()) {
-        GlitchHeader("// MESSAGES") {
-            if (status.isNotBlank()) GlitchStatus(status)
-        }
-        InboxTabs(
-            tab = ui.tab,
-            settingsSelected = ui.settingsOpen,
-            onTab = onTab,
-            onSettings = onSettings,
-            modifier = Modifier
-                .testTag("tabs")
-                .fillMaxWidth()
-                .padding(horizontal = Tokens.Layout.ACTION_GUTTER_DP.dp),
-        )
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (ui.settingsOpen) {
-                settings()
-            } else {
-                InboxBody(
-                    ui, pinned, now, zone, onQuery, onOpen, onLongPress,
-                    onRequestPermissions, onRequestDefault, onRequestContacts,
-                    onDismissContacts, onDismissError,
-                )
+    var moreOpen by remember { mutableStateOf(false) }
+    val pane = SmsPane.of(ui.tab)
+    val deck = remember(ui.conversations, ui.lastThreadId) { SmsDeck.pick(ui.conversations, ui.lastThreadId) }
+    val deckLabel = deck.conversation?.let { Conversations.displayLabel(it.address, ui.names) }.orEmpty()
+    val deckState = smsDeckState(deck, deckLabel, ui.hasContacts, onCreate, onMore = { moreOpen = true })
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            GlitchHeader("// MESSAGES") {
+                if (status.isNotBlank()) GlitchStatus(status)
+            }
+            HudPaneScaffold(
+                items = SmsPane.strip,
+                selected = pane.ordinal,
+                onSelect = { onTab(SmsPane.entries[it].tab) },
+                modifier = Modifier.weight(1f).testTag("panes"),
+                deckBar = deckState,
+                onDeckOpen = { deck.conversation?.let(onOpen) ?: onCreate() },
+            ) { page ->
+                val p = SmsPane.entries[page]
+                val other = remember(ui.conversations, ui.meta, ui.query, ui.names, p) {
+                    Conversations.filter(InboxRules.filter(ui.conversations, p.tab, ui.meta), ui.query, ui.names)
+                }
+                val rows = if (p == pane) ui.visible else other
+                Column(Modifier.fillMaxSize()) {
+                    if (p == SmsPane.Chats) {
+                        ChatsSubTabs(
+                            settingsSelected = ui.settingsOpen,
+                            onThreads = { onTab(InboxTab.All) },
+                            onSettings = onSettings,
+                            modifier = Modifier.testTag("tabs").fillMaxWidth().padding(horizontal = Tokens.Layout.ACTION_GUTTER_DP.dp),
+                        )
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (p == SmsPane.Chats && ui.settingsOpen) {
+                            settings()
+                        } else {
+                            InboxBody(
+                                ui, rows, p.tab, p == SmsPane.Chats, pinned, now, zone, onQuery, onOpen, onLongPress,
+                                onRequestPermissions, onRequestDefault, onRequestContacts,
+                                onDismissContacts, onDismissError,
+                            )
+                        }
+                    }
+                }
             }
         }
-        InboxDock(
-            onCreate,
-            inboxMoreItems(ui, onRequestPermissions, onRequestDefault, onRequestContacts, onDismissContacts),
-        )
+        if (moreOpen) {
+            PaneMoreMenu(
+                inboxMoreItems(ui, onRequestPermissions, onRequestDefault, onRequestContacts, onDismissContacts),
+                onDismiss = { moreOpen = false },
+            )
+        }
     }
 }
 
+/** The Chats pane's sub-tabs: the thread list, then Settings at the far right (Settings is never a strip segment). */
+@Composable
+internal fun ChatsSubTabs(settingsSelected: Boolean, onThreads: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+    HudNavTabs(
+        tabs = listOf(HudRowTab(label = "Threads", fullName = "Threads", selected = !settingsSelected, onClick = onThreads)),
+        settingsSelected = settingsSelected,
+        onSettings = onSettings,
+        modifier = modifier,
+    )
+}
+
 /**
- * Overflow commands that are not the Create dock button or a tab. Grant, the default-SMS role,
+ * Overflow commands behind the deck bar's More (they were the dock's More). Grant, the default-SMS role,
  * and contact photos appear only while they still do something. When all three are already done
  * the spec still puts More on the dock, and the kit menu needs one item, so Set default stays and
  * runs the existing role request (the system dialog stays closed when the role is already held).
@@ -391,6 +479,9 @@ internal fun inboxMoreItems(
 @Composable
 private fun InboxBody(
     ui: SmsUi,
+    rows: List<Conversation>,
+    tab: InboxTab,
+    banners: Boolean,
     pinned: Set<Long>,
     now: Long,
     zone: ZoneId,
@@ -407,7 +498,9 @@ private fun InboxBody(
     Column(Modifier.fillMaxSize()) {
         val error = ui.error
         if (error != null) SmsError(error, onDismissError)
-        if (!ui.hasRead) {
+        if (!banners) {
+            Unit
+        } else if (!ui.hasRead) {
             PermissionBanner(
                 title = "READ_SMS REQUIRED",
                 body = "Grant SMS access to browse, send, and receive. MMS needs the default SMS role.",
@@ -422,7 +515,7 @@ private fun InboxBody(
                 onAction = onRequestDefault,
             )
         }
-        if (ui.askContacts) {
+        if (banners && ui.askContacts) {
             PermissionBanner(
                 title = "CONTACT PHOTOS",
                 body = "Optional. Read-only, used for names and photos. Deny and each address shows [ X ].",
@@ -442,10 +535,10 @@ private fun InboxBody(
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = t.spacing.m)) {
             when {
                 !ui.hasRead -> HudEmptyState("// GRANT READ_SMS")
-                !ui.loaded && ui.visible.isEmpty() -> Unit
-                ui.visible.isEmpty() -> HudEmptyState(emptyTab(ui))
+                !ui.loaded && rows.isEmpty() -> Unit
+                rows.isEmpty() -> HudEmptyState(emptyTab(ui.query, tab))
                 else -> ConversationList(
-                    rows = ui.visible,
+                    rows = rows,
                     names = ui.names,
                     pinned = pinned,
                     allowContacts = ui.hasContacts,
@@ -460,29 +553,6 @@ private fun InboxBody(
     }
 }
 
-@Composable
-internal fun InboxTabs(
-    tab: InboxTab,
-    settingsSelected: Boolean,
-    onTab: (InboxTab) -> Unit,
-    onSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    HudNavTabs(
-        tabs = InboxTab.entries.map { item ->
-            HudRowTab(
-                label = item.tabLabel(),
-                fullName = item.tabName(),
-                selected = !settingsSelected && tab == item,
-                onClick = { onTab(item) },
-            )
-        },
-        settingsSelected = settingsSelected,
-        onSettings = onSettings,
-        modifier = modifier,
-    )
-}
-
 /** Short tab faces. The full name is the accessibility name. Four tabs total, so Settings stays labelled. */
 internal fun InboxTab.tabLabel(): String = when (this) {
     InboxTab.Favorites -> "Fav"
@@ -494,17 +564,6 @@ internal fun InboxTab.tabName(): String = when (this) {
     InboxTab.Favorites -> "Favorites"
     InboxTab.All -> "All"
     InboxTab.Archive -> "Archive"
-}
-
-@Composable
-internal fun InboxDock(onCreate: () -> Unit, moreItems: List<HudMoreItem>) {
-    Box(Modifier.testTag("dock")) {
-        HudMainDock(
-            primary = HudDockAction("Create", CybrTheme.tokens.colors.green, onCreate),
-            moreItems = moreItems,
-            windowInsets = DockWindowInsets,
-        )
-    }
 }
 
 @Composable
@@ -528,10 +587,10 @@ internal fun SaveBackDock(onSave: () -> Unit, onBack: () -> Unit, tag: String = 
     }
 }
 
-private fun emptyTab(ui: SmsUi): String = when {
-    ui.query.isNotBlank() -> "// NO MATCH"
-    ui.tab == InboxTab.Favorites -> "// NO FAVORITES"
-    ui.tab == InboxTab.Archive -> "// NO ARCHIVE"
+private fun emptyTab(query: String, tab: InboxTab): String = when {
+    query.isNotBlank() -> "// NO MATCH"
+    tab == InboxTab.Favorites -> "// NO FAVORITES"
+    tab == InboxTab.Archive -> "// NO ARCHIVE"
     else -> "// NO THREADS"
 }
 
@@ -599,9 +658,7 @@ private fun ConversationRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(t.spacing.s),
                 ) {
-                    if (pinned) {
-                        Text("PIN", style = t.type.data, color = t.colors.gold, maxLines = 1, softWrap = false)
-                    }
+                    if (pinned) HudBadge("PIN", t.colors.gold)
                     Text(stamp, style = t.type.data, color = t.colors.cyan, maxLines = 1, softWrap = false)
                     if (conversation.unreadCount > 0) UnreadBadge(conversation.unreadCount)
                 }
@@ -629,19 +686,10 @@ internal fun ellipsize(text: String, maxWidthPx: Float, measurer: androidx.compo
 
 private val PREVIEW_SPACE = Regex("\\s+")
 
-/** Unread count. A fixed height, so a row does not grow when it appears. */
+/** Unread count, as a kit badge. A fixed height, so a row does not grow when it appears. */
 @Composable
 private fun UnreadBadge(count: Int) {
-    val t = CybrTheme.tokens
-    Box(
-        Modifier
-            .heightIn(min = 22.dp)
-            .widthIn(min = 22.dp)
-            .padding(horizontal = t.spacing.s),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(count.toString(), style = t.type.data, color = t.colors.cyan, maxLines = 1, softWrap = false)
-    }
+    HudBadge(count.toString(), CybrTheme.tokens.colors.cyan, Modifier.heightIn(min = 22.dp).widthIn(min = 22.dp))
 }
 
 @Composable
@@ -973,7 +1021,7 @@ internal fun ComposeBar(
                     modifier = Modifier.size(48.dp).clip(ChamferShape()),
                     contentScale = ContentScale.Crop,
                 )
-                HudWindowButton("Clear", onClick = onClear)
+                HudChamferButton("Clear", onClick = onClear)
             }
         }
         SmsBodyField(value = body, onValueChange = onBodyChange, modifier = Modifier.fillMaxWidth())
@@ -994,9 +1042,10 @@ internal fun ComposeBar(
             } else {
                 Spacer(Modifier.weight(1f))
             }
-            HudWindowButton("Attach", onClick = onAttach)
-            HudWindowButton(
+            HudChamferButton("Attach", onClick = onAttach)
+            HudChamferButton(
                 "Send",
+                filled = true,
                 onClick = onSend,
                 enabled = enabled && (body.isNotBlank() || hasImage),
             )
@@ -1020,8 +1069,8 @@ private fun PermissionBanner(
         end = {
             androidx.compose.runtime.CompositionLocalProvider(LocalButtonSize provides ButtonSize.Compact) {
                 Column(verticalArrangement = Arrangement.spacedBy(t.spacing.s)) {
-                    HudWindowButton(action, onClick = onAction)
-                    if (alt != null && onAlt != null) HudWindowButton(alt, onClick = onAlt)
+                    HudChamferButton(action, onClick = onAction)
+                    if (alt != null && onAlt != null) HudChamferButton(alt, onClick = onAlt)
                 }
             }
         },

@@ -14,6 +14,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -134,25 +138,30 @@ open class LayoutV2Test {
         rule.waitForIdle()
     }
 
-    @Test fun inboxDockIsCreateThenMoreAndSettingsIsTheFarRightTab() {
+    /** Edge layout: command strip panes, Settings as the Chats sub-tab at the far right, deck bar with Create then More. */
+    @Test fun inboxIsStripPanesDeckBarAndSettingsSubTab() {
         showInbox(inboxUi())
-        val dock = dockActions("dock")
-        assertEquals(listOf("Create", "More"), dock.map { it.first })
-        assertTrue(dock[0].second.left < dock[1].second.left)
         val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
-        assertTrue(dock[0].second.left < 24f)
-        assertTrue(dock[1].second.right > root.right - 24f)
-        rule.onNodeWithText("FAV").assertIsDisplayed()
-        rule.onNodeWithText("ALL").assertIsDisplayed()
-        rule.onNodeWithText("ARC").assertIsDisplayed()
+        val chats = rule.onNodeWithContentDescription("01 Chats").fetchSemanticsNode().boundsInRoot
+        val pinned = rule.onNodeWithContentDescription("02 Pinned").fetchSemanticsNode().boundsInRoot
+        val archive = rule.onNodeWithContentDescription("03 Archive").fetchSemanticsNode().boundsInRoot
+        assertTrue(chats.left < pinned.left && pinned.left < archive.left)
+        rule.onAllNodesWithContentDescription("04 Settings").assertCountEquals(0)
         rule.onNodeWithText("SETTINGS").assertIsDisplayed()
-        val fav = rule.onNodeWithContentDescription("Favorites").fetchSemanticsNode().boundsInRoot
-        val all = rule.onNodeWithContentDescription("All").fetchSemanticsNode().boundsInRoot
-        val arc = rule.onNodeWithContentDescription("Archive").fetchSemanticsNode().boundsInRoot
         val settings = rule.onNodeWithContentDescription("Settings").fetchSemanticsNode().boundsInRoot
-        assertTrue(fav.left < all.left && all.left < arc.left && arc.right <= settings.left + 1f)
         assertTrue(settings.right > root.right - 24f)
+        assertTrue("sub-tabs sit under the strip", settings.top >= chats.bottom)
+        assertDeck()
+        val create = rule.onNodeWithContentDescription("Create").fetchSemanticsNode().boundsInRoot
+        val more = rule.onNodeWithContentDescription("More").fetchSemanticsNode().boundsInRoot
+        assertTrue(create.left < more.left)
         shoot("after-inbox.png")
+    }
+
+    private fun assertDeck() {
+        rule.onNodeWithContentDescription("Active thread").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Create").assertExists()
+        rule.onNodeWithContentDescription("More").assertExists()
     }
 
     @Test fun settingsTabKeepsTheMainDock() {
@@ -173,7 +182,7 @@ open class LayoutV2Test {
             }
         }
         rule.waitForIdle()
-        assertEquals(listOf("Create", "More"), dockActions("dock").map { it.first })
+        assertDeck()
         rule.onNodeWithText("SETTINGS").assertIsDisplayed()
         rule.onNodeWithText("THEME").assertIsDisplayed()
         shoot("after-settings.png")
@@ -184,13 +193,13 @@ open class LayoutV2Test {
         showInbox(inboxUi(tab = InboxTab.Favorites, visible = emptyList()))
         shoot("after-inbox-favorites.png")
         rule.onNodeWithText("NO FAVORITES", substring = true).assertIsDisplayed()
-        assertEquals(listOf("Create", "More"), dockActions("dock").map { it.first })
+        assertDeck()
     }
 
     @Test fun archiveTabKeepsTheSameDock() {
         showInbox(inboxUi(tab = InboxTab.Archive, visible = listOf(rows()[2])))
         rule.onNodeWithText("Dana").assertIsDisplayed()
-        assertEquals(listOf("Create", "More"), dockActions("dock").map { it.first })
+        assertDeck()
         shoot("after-inbox-archive.png")
     }
 
@@ -198,7 +207,7 @@ open class LayoutV2Test {
         showInbox(inboxUi(hasRead = false, isDefault = false, visible = emptyList()))
         rule.onNodeWithText("READ_SMS REQUIRED").assertIsDisplayed()
         rule.onNodeWithText("LOCKED").assertIsDisplayed()
-        assertEquals(listOf("Create", "More"), dockActions("dock").map { it.first })
+        assertDeck()
         shoot("after-inbox-locked.png")
     }
 
@@ -207,10 +216,10 @@ open class LayoutV2Test {
         rule.onNodeWithContentDescription("More").performClick()
         rule.waitForIdle()
         rule.onNodeWithContentDescription("More menu").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Grant").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Set default").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Contact photos").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Not now").assertIsDisplayed()
+        rule.onNode(hasContentDescription("Grant") and hasAnyAncestor(hasContentDescription("More menu"))).assertIsDisplayed()
+        rule.onNode(hasContentDescription("Set default") and hasAnyAncestor(hasContentDescription("More menu"))).assertIsDisplayed()
+        rule.onNode(hasContentDescription("Contact photos") and hasAnyAncestor(hasContentDescription("More menu"))).assertIsDisplayed()
+        rule.onNode(hasContentDescription("Not now") and hasAnyAncestor(hasContentDescription("More menu"))).assertIsDisplayed()
         shoot("after-more.png")
     }
 
