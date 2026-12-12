@@ -90,12 +90,18 @@ fun ThemeBackdrop(state: ChromekitThemeState) {
  * No opaque fill; the window clip lives on HudWindow.
  */
 @Composable
-fun SmsSettingsPage(state: ChromekitThemeState, modifier: Modifier = Modifier) {
+fun SmsSettingsPage(state: ChromekitThemeState, modifier: Modifier = Modifier, alertsOn: Boolean? = null, onAlerts: () -> Unit = {}) {
     ChromekitSettingsContent(
         state = state,
         modifier = modifier,
         appOptions = {
             ButtonStyleSection(state)
+            if (alertsOn != null) {
+                ChromekitSection("Alerts") {
+                    // Shows the real state; a tap asks for POST_NOTIFICATIONS once (API 33+), else opens the system page.
+                    com.oni3xe.chromekit.HudCheckBox("Message alerts + quick reply", checked = alertsOn, onToggle = { onAlerts() })
+                }
+            }
             ChromekitSection("About") {
                 Readout("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 Readout("Licence", "GPLv3")
@@ -147,7 +153,7 @@ fun SmsError(message: String, onDismiss: () -> Unit) {
         modifier = Modifier.padding(horizontal = t.spacing.gutter, vertical = t.spacing.s),
         end = {
             CompositionLocalProvider(LocalButtonSize provides ButtonSize.Compact) {
-                HudWindowButton("Ok", onClick = onDismiss)
+                com.oni3xe.chromekit.HudChamferButton("Ok", onClick = onDismiss)
             }
         },
     ) {
