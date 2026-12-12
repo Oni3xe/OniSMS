@@ -80,6 +80,8 @@ import com.oni3xe.chromekit.HudMoreItem
 import com.oni3xe.chromekit.HudPaneNav
 import com.oni3xe.chromekit.HudPaneScaffold
 import com.oni3xe.chromekit.HudChamferButton
+import com.oni3xe.chromekit.HudChamferIconButton
+import androidx.compose.ui.geometry.Offset
 import com.oni3xe.chromekit.HudBadge
 import com.oni3xe.chromekit.HudNavTabs
 import com.oni3xe.chromekit.HudRowTab
@@ -759,6 +761,7 @@ internal fun ThreadScreen(
     hasImage: Boolean,
     preview: ImageBitmap?,
 ) {
+    val backGuard = rememberHudBackGuard(dirty, onBack)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ThreadTranscript(
@@ -776,13 +779,14 @@ internal fun ThreadScreen(
                 loadPart = loadPart,
                 hasMore = hasMore,
                 onNearTop = onNearTop,
+                onBack = backGuard::request,
                 bottom = {
                     ComposeBar(body, onBody, onSend, onAttach, onClear, sendEnabled, hasImage, preview)
                 },
             )
         }
     }
-    HudBackConfirmDialog(rememberHudBackGuard(dirty, onBack))
+    HudBackConfirmDialog(backGuard)
 }
 
 /**
@@ -805,6 +809,7 @@ internal fun ThreadTranscript(
     loadPart: suspend (Long) -> ByteArray?,
     hasMore: Boolean = false,
     onNearTop: () -> Unit = {},
+    onBack: () -> Unit = {},
     bottom: @Composable () -> Unit,
 ) {
     val t = CybrTheme.tokens
@@ -819,13 +824,10 @@ internal fun ThreadTranscript(
         }
         armed = true
     }
-    SmsFrame(
-        title = "MESSAGES > ${label.uppercase()}",
-        status = if (isDefault) "DEFAULT" else "",
-        bottom = bottom,
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            ThreadRule()
+    Column(Modifier.fillMaxSize()) {
+        // One top bar for the conversation: contact name, number, close. No breadcrumb, no strip, no deck bar.
+        ThreadTopBar(label, address, allowContacts, onBack)
+        Column(Modifier.weight(1f).fillMaxWidth()) {
             if (error != null) SmsError(error, onDismissError)
             if (!isDefault) {
                 PermissionBanner(
@@ -834,31 +836,6 @@ internal fun ThreadTranscript(
                     action = "Set default",
                     onAction = onRequestDefault,
                 )
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = t.spacing.gutter, vertical = t.spacing.s),
-                horizontalArrangement = Arrangement.spacedBy(t.spacing.m),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HoloAvatar(address, allowContacts, edge = 36.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        label.uppercase(),
-                        style = t.type.label,
-                        color = t.colors.red,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (address.isNotBlank() && address != label) {
-                        Text(
-                            address,
-                            style = t.type.data,
-                            color = t.colors.textMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
             }
             ThreadRule()
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
@@ -902,6 +879,47 @@ internal fun ThreadTranscript(
             }
             ThreadRule()
         }
+        // The only bottom element: the composer. The window pads safe drawing and resizes for the IME (adjustResize).
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .testTag("composer")
+                .padding(start = t.spacing.gutter, end = t.spacing.gutter, top = t.spacing.m, bottom = t.spacing.l),
+        ) { bottom() }
+    }
+}
+
+/** The conversation's single top bar: avatar, contact name, number as the subline, and a close button. */
+@Composable
+internal fun ThreadTopBar(label: String, address: String, allowContacts: Boolean, onClose: () -> Unit) {
+    val t = CybrTheme.tokens
+    Column(Modifier.fillMaxWidth().testTag("thread-top-bar")) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = t.spacing.gutter, vertical = t.spacing.s),
+            horizontalArrangement = Arrangement.spacedBy(t.spacing.m),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HoloAvatar(address, allowContacts, edge = 36.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label.uppercase(), style = t.type.label, color = t.colors.red, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (address.isNotBlank() && address != label) {
+                    Text(address, style = t.type.data, color = t.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            HudChamferIconButton(
+                contentDescription = "Close",
+                size = androidx.compose.ui.unit.DpSize(40.dp, 40.dp),
+                onClick = onClose,
+            ) { c ->
+                val s = size.minDimension * 0.34f
+                val w = 2.dp.toPx()
+                val cx = size.width / 2
+                val cy = size.height / 2
+                drawLine(c, Offset(cx - s / 2, cy - s / 2), Offset(cx + s / 2, cy + s / 2), w)
+                drawLine(c, Offset(cx - s / 2, cy + s / 2), Offset(cx + s / 2, cy - s / 2), w)
+            }
+        }
+        ThreadRule()
     }
 }
 

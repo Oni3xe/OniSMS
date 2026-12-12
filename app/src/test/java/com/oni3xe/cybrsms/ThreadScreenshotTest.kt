@@ -249,7 +249,7 @@ private fun nearChrome(pixel: Int, chrome: Long): Boolean {
 
 private fun assertDividers(theme: String, bitmap: Bitmap, accent: Long, green: Long, glyph: Long) {
     val bands = dividerBands(bitmap, accent)
-    assertTrue("$theme expected rules under the title, under the contact header and above the bar, saw ${bands.size}: $bands", bands.size >= 3)
+    assertTrue("$theme expected rules under the top bar and above the composer, saw ${bands.size}: $bands", bands.size >= 2)
     val pixels = bitmap.pixels()
     var greenHit = 0
     for (pixel in pixels) {
@@ -257,8 +257,8 @@ private fun assertDividers(theme: String, bitmap: Bitmap, accent: Long, green: L
         if (BubbleColors.channelGap(pack(pixel), green) <= 24) greenHit++
     }
     assertTrue("$theme frame still has $greenHit green pixels", greenHit < 30)
-    val top = bands[0].last + 1
-    val bottom = bands[1].first - 1
+    val top = 0
+    val bottom = bands[0].first - 1
     val w = bitmap.width
     var accentHit = 0
     var glyphHit = 0
