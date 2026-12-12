@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -25,7 +26,6 @@ import com.oni3xe.cybrsms.data.MessageKind
 import com.oni3xe.cybrsms.data.SmsMessage
 import com.oni3xe.cybrsms.data.TYPE_INBOX
 import com.oni3xe.cybrsms.data.TYPE_SENT
-import com.oni3xe.cybrsms.ui.AVATAR_MARK
 import com.oni3xe.cybrsms.ui.ComposeBar
 import com.oni3xe.cybrsms.ui.ThreadTranscript
 import java.io.File
@@ -103,7 +103,7 @@ class ThreadScreenshotTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithText(AVATAR_MARK).assertIsDisplayed()
+        rule.onNodeWithTag("monogram").assertIsDisplayed()
         for (body in listOf("RECV ALPHA", "RECV BETA", "RECV GAMMA", "SENT ALPHA", "SENT BETA", "SENT GAMMA")) {
             rule.onNodeWithText(body).assertIsDisplayed()
         }

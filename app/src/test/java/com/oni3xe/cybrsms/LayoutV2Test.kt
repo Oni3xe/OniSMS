@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -139,7 +140,7 @@ open class LayoutV2Test {
     }
 
     /** Edge layout: command strip panes, Settings as the Chats sub-tab at the far right, deck bar with Create then More. */
-    @Test fun inboxIsStripPanesDeckBarAndSettingsSubTab() {
+    @Test fun inboxIsStripPanesDeckBarWithoutSubTabs() {
         showInbox(inboxUi())
         val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
         val chats = rule.onNodeWithContentDescription("01 Chats").fetchSemanticsNode().boundsInRoot
@@ -147,10 +148,11 @@ open class LayoutV2Test {
         val archive = rule.onNodeWithContentDescription("03 Archive").fetchSemanticsNode().boundsInRoot
         assertTrue(chats.left < pinned.left && pinned.left < archive.left)
         rule.onAllNodesWithContentDescription("04 Settings").assertCountEquals(0)
-        rule.onNodeWithText("SETTINGS").assertIsDisplayed()
-        val settings = rule.onNodeWithContentDescription("Settings").fetchSemanticsNode().boundsInRoot
-        assertTrue(settings.right > root.right - 24f)
-        assertTrue("sub-tabs sit under the strip", settings.top >= chats.bottom)
+        rule.onAllNodesWithText("SETTINGS").assertCountEquals(0)
+        rule.onAllNodesWithContentDescription("Settings").assertCountEquals(0)
+        rule.onAllNodesWithTag("tabs").assertCountEquals(0)
+        val search = rule.onNodeWithTag("search").fetchSemanticsNode().boundsInRoot
+        assertTrue("Chats goes straight to search + list", search.top >= chats.bottom && search.right <= root.right)
         assertDeck()
         val create = rule.onNodeWithContentDescription("Create").fetchSemanticsNode().boundsInRoot
         val more = rule.onNodeWithContentDescription("More").fetchSemanticsNode().boundsInRoot
@@ -216,6 +218,7 @@ open class LayoutV2Test {
         rule.onNodeWithContentDescription("More").performClick()
         rule.waitForIdle()
         rule.onNodeWithContentDescription("More menu").assertIsDisplayed()
+        rule.onNode(hasContentDescription("Settings") and hasAnyAncestor(hasContentDescription("More menu"))).assertIsDisplayed()
         rule.onNode(hasContentDescription("Grant") and hasAnyAncestor(hasContentDescription("More menu"))).assertIsDisplayed()
         rule.onNode(hasContentDescription("Set default") and hasAnyAncestor(hasContentDescription("More menu"))).assertIsDisplayed()
         rule.onNode(hasContentDescription("Contact photos") and hasAnyAncestor(hasContentDescription("More menu"))).assertIsDisplayed()
@@ -223,23 +226,25 @@ open class LayoutV2Test {
         shoot("after-more.png")
     }
 
-    @Test fun readyInboxMoreKeepsSetDefault() {
+    @Test fun readyInboxMoreKeepsSettings() {
         val items = com.oni3xe.cybrsms.ui.inboxMoreItems(
             SmsUi(hasRead = true, isDefault = true, hasContacts = true),
+            onSettings = {},
             onGrant = {},
             onSetDefault = {},
             onContacts = {},
             onDismissContacts = {},
         )
-        assertEquals(listOf("Set default"), items.map { it.label })
+        assertEquals(listOf("Settings"), items.map { it.label })
         val pending = com.oni3xe.cybrsms.ui.inboxMoreItems(
             SmsUi(hasRead = false, isDefault = false, hasContacts = false, askContacts = true),
+            onSettings = {},
             onGrant = {},
             onSetDefault = {},
             onContacts = {},
             onDismissContacts = {},
         )
-        assertEquals(listOf("Grant", "Set default", "Contact photos", "Not now"), pending.map { it.label })
+        assertEquals(listOf("Settings", "Grant", "Set default", "Contact photos", "Not now"), pending.map { it.label })
     }
 
     @Test fun threadHasNoBackDock() {
@@ -303,15 +308,16 @@ open class LayoutV2Test {
             }
         }
         rule.waitForIdle()
-        assertEquals(listOf("Back"), dockActions("dock").map { it.first })
+        rule.onNodeWithTag("dock").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Close").assertIsDisplayed()
         val label = rule.onNodeWithText("TO").fetchSemanticsNode().boundsInRoot.left
         val field = rule.onNodeWithTag("field-to").fetchSemanticsNode().boundsInRoot.left
         val column = with(rule.density) { (Tokens.Layout.ACTION_SLOT_DP + Tokens.Layout.ACTION_GAP_DP).dp.toPx() }
         assertEquals(label + column, field, 2f)
-        rule.onNodeWithText("ATTACH", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("SEND", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Attach").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
         shoot("after-compose.png")
-        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Close").performClick()
         rule.waitForIdle()
         assertEquals(1, left)
     }
@@ -346,7 +352,7 @@ open class LayoutV2Test {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Close").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("DISCARD CHANGES?").assertIsDisplayed()
         assertEquals(0, left)
@@ -407,7 +413,7 @@ open class LayoutV2Test {
         }
         rule.waitForIdle()
         rule.onNodeWithText("Hi").assertIsDisplayed()
-        rule.onNodeWithText("PIN").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Pinned").assertIsDisplayed()
         rule.onNodeWithText(longPreview, substring = true).assertIsDisplayed()
         val short = rule.onNodeWithTag("conversation-1").fetchSemanticsNode().boundsInRoot
         val long = rule.onNodeWithTag("conversation-2").fetchSemanticsNode().boundsInRoot

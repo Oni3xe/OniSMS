@@ -36,7 +36,8 @@ class ComposerDirtyTest {
 
     @Test fun screensUseTheLayoutStandard() {
         val screens = File("src/main/java/com/oni3xe/cybrsms/ui/SmsScreens.kt").readText()
-        assertTrue(screens.contains("HudNavTabs("))
+        assertFalse(screens.contains("HudNavTabs("))
+        assertTrue(screens.contains("HudMenuSheet(") && screens.contains("HudConfirmSheet("))
         assertTrue(screens.contains("HudPaneScaffold("))
         assertTrue(screens.contains("scrollbar = true"))
         assertTrue(screens.contains("leading = {"))

@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -85,7 +86,7 @@ class ListScreenshotTest {
         }
         rule.waitForIdle()
         rule.onNodeWithText("Hi").assertIsDisplayed()
-        rule.onNodeWithText("PIN").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Pinned").assertIsDisplayed()
         val shortHeight = rule.onNodeWithTag("conversation-1").fetchSemanticsNode().boundsInRoot.height
         val longHeight = rule.onNodeWithTag("conversation-2").fetchSemanticsNode().boundsInRoot.height
         assertEquals(shortHeight, longHeight)

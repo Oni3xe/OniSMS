@@ -117,8 +117,8 @@ open class ThreadTopBarTest {
         }
         rule.onAllNodesWithTag("panes").assertCountEquals(0)
         rule.onAllNodesWithTag("dock").assertCountEquals(0)
-        rule.onNodeWithText("ATTACH", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("SEND", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Attach").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
     }
 
     @Test fun closeButtonLeavesTheThread() {

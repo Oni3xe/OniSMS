@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.oni3xe.chromekit.HudChamferButton
 import com.oni3xe.chromekit.HudDeckAction
+import com.oni3xe.chromekit.HudIcons
+import com.oni3xe.chromekit.drawHudIcon
 import com.oni3xe.chromekit.HudDeckBarState
 import com.oni3xe.chromekit.HudMoreItem
 import com.oni3xe.chromekit.HudPaneNav
@@ -102,71 +104,42 @@ internal fun smsDeckState(
 ): HudDeckBarState {
     val conv = deck.conversation
     val actions = listOf(
-        HudDeckAction("Create", onCreate, filled = true, glyph = { plusGlyph(it) }),
-        HudDeckAction("More", onMore, glyph = { moreGlyph(it) }),
+        HudDeckAction("Create", onCreate, filled = true, glyph = { drawHudIcon(HudIcons.Plus, it, size.minDimension * 0.2f) }),
+        HudDeckAction("More", onMore, glyph = { drawHudIcon(HudIcons.Menu, it, size.minDimension * 0.2f) }),
     )
     return HudDeckBarState(
         title = if (conv == null) "New message" else label,
         subtitle = conv?.snippet?.replace(Regex("\\s+"), " ")?.trim()?.ifBlank { null } ?: if (conv == null) "Tap to compose" else null,
         eyebrow = deck.eyebrow,
         hint = "^ OPEN",
-        leading = conv?.let { c -> { HoloAvatar(c.address, allowContacts, edge = androidx.compose.ui.unit.Dp(74f)) } },
+        leading = conv?.let { c -> { HoloAvatar(c.address, allowContacts, label = label, edge = androidx.compose.ui.unit.Dp(74f)) } },
         actions = actions,
         contentDescription = "Active thread",
     )
 }
 
-private fun DrawScope.plusGlyph(c: Color) {
-    val s = size.minDimension * 0.42f
-    val w = size.minDimension * 0.09f
-    val cx = size.width / 2
-    val cy = size.height / 2
-    drawRect(c, Offset(cx - s / 2, cy - w / 2), Size(s, w))
-    drawRect(c, Offset(cx - w / 2, cy - s / 2), Size(w, s))
-}
-
-private fun DrawScope.moreGlyph(c: Color) {
-    val s = size.minDimension * 0.42f
-    val w = size.minDimension * 0.07f
-    val cx = size.width / 2
-    val cy = size.height / 2
-    for (i in -1..1) drawRect(c, Offset(cx - s / 2, cy + i * w * 2.6f - w / 2), Size(s, w))
-}
-
-/** The overflow commands that used to sit behind the dock's More, now behind the deck bar's More. */
+/** The deck bar's menu (More): Settings plus the setup commands, as one HUD sheet. */
 @Composable
-internal fun PaneMoreMenu(items: List<HudMoreItem>, onDismiss: () -> Unit) {
-    BackHandler(onBack = onDismiss)
-    SmsMenuOverlay("more", onDismiss) {
-        androidx.compose.foundation.layout.Column(
-            Modifier.semantics { contentDescription = "More menu" },
-            verticalArrangement = Arrangement.spacedBy(CybrTheme.tokens.spacing.m),
-        ) {
-            MenuLabel("// MORE")
-            items.forEach { item ->
-                HudChamferButton(item.label, Modifier.fillMaxWidth(), onClick = { onDismiss(); item.onClick() })
-            }
-            HudChamferButton("Back", Modifier.fillMaxWidth(), onClick = onDismiss)
-        }
-    }
+internal fun PaneMoreMenu(items: List<SheetItem>, onDismiss: () -> Unit) {
+    HudMenuSheet(
+        title = "MENU",
+        items = items.map { item -> item.copy(onClick = { onDismiss(); item.onClick() }) },
+        onDismiss = onDismiss,
+        description = "More menu",
+    )
 }
 
 /** System Back on the home pane: a HUD prompt before the app closes. Back on the prompt means Stay. */
 @Composable
 internal fun ExitConfirm(onStay: () -> Unit, onExit: () -> Unit) {
-    val t = CybrTheme.tokens
-    BackHandler(onBack = onStay)
-    SmsMenuOverlay("exit", onStay) {
-        androidx.compose.foundation.layout.Column(
-            Modifier.testTag("exit-confirm"),
-            verticalArrangement = Arrangement.spacedBy(t.spacing.m),
-        ) {
-            MenuLabel("// EXIT?")
-            Text("Close OniSMS. Messages still arrive while it is closed.", style = t.type.caption, color = t.colors.textMuted)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.spacing.m)) {
-                HudChamferButton("Stay", Modifier.weight(1f), onClick = onStay)
-                HudChamferButton("Exit", Modifier.weight(1f), filled = true, onClick = onExit)
-            }
-        }
-    }
+    HudConfirmSheet(
+        title = "EXIT ONISMS?",
+        body = "Messages still arrive while it is closed.",
+        confirm = "Exit",
+        dismiss = "Stay",
+        onConfirm = onExit,
+        onDismiss = onStay,
+        modifier = Modifier.testTag("exit-confirm"),
+        icon = HudIcons.Exit,
+    )
 }
