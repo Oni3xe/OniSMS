@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -25,7 +26,6 @@ import com.oni3xe.cybrsms.data.MessageKind
 import com.oni3xe.cybrsms.data.SmsMessage
 import com.oni3xe.cybrsms.data.TYPE_INBOX
 import com.oni3xe.cybrsms.data.TYPE_SENT
-import com.oni3xe.cybrsms.ui.AVATAR_MARK
 import com.oni3xe.cybrsms.ui.ComposeBar
 import com.oni3xe.cybrsms.ui.ThreadTranscript
 import java.io.File
@@ -103,7 +103,7 @@ class ThreadScreenshotTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithText(AVATAR_MARK).assertIsDisplayed()
+        rule.onNodeWithTag("monogram").assertIsDisplayed()
         for (body in listOf("RECV ALPHA", "RECV BETA", "RECV GAMMA", "SENT ALPHA", "SENT BETA", "SENT GAMMA")) {
             rule.onNodeWithText(body).assertIsDisplayed()
         }
@@ -249,7 +249,7 @@ private fun nearChrome(pixel: Int, chrome: Long): Boolean {
 
 private fun assertDividers(theme: String, bitmap: Bitmap, accent: Long, green: Long, glyph: Long) {
     val bands = dividerBands(bitmap, accent)
-    assertTrue("$theme expected rules under the title, under the contact header and above the bar, saw ${bands.size}: $bands", bands.size >= 3)
+    assertTrue("$theme expected rules under the top bar and above the composer, saw ${bands.size}: $bands", bands.size >= 2)
     val pixels = bitmap.pixels()
     var greenHit = 0
     for (pixel in pixels) {
@@ -257,8 +257,8 @@ private fun assertDividers(theme: String, bitmap: Bitmap, accent: Long, green: L
         if (BubbleColors.channelGap(pack(pixel), green) <= 24) greenHit++
     }
     assertTrue("$theme frame still has $greenHit green pixels", greenHit < 30)
-    val top = bands[0].last + 1
-    val bottom = bands[1].first - 1
+    val top = 0
+    val bottom = bands[0].first - 1
     val w = bitmap.width
     var accentHit = 0
     var glyphHit = 0

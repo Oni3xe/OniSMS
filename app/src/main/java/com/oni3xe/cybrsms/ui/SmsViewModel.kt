@@ -77,6 +77,8 @@ data class SmsUi(
     val draftBaselineAddress: String = "",
     val draftBaselineBody: String = "",
     val settingsOpen: Boolean = false,
+    /** The thread last opened; the deck bar keeps it one tap away from every pane. */
+    val lastThreadId: Long = 0L,
     val menu: SmsMenu? = null,
     val error: String? = null,
     /** False until the first inbox list (cached or from the provider) is in; the empty-inbox text waits for it. */
@@ -310,8 +312,16 @@ class SmsViewModel(
         }
     }
 
+    /** Settings is the Chats pane's last sub-tab, so opening it also selects that pane. */
     fun openSettings() {
-        _ui.update { it.copy(settingsOpen = true, menu = null) }
+        _ui.update { state ->
+            state.copy(
+                settingsOpen = true,
+                menu = null,
+                tab = InboxTab.All,
+                visible = applyTab(state.conversations, InboxTab.All, state.meta, state.query, state.names),
+            )
+        }
     }
 
     fun openCompose(prefill: SmsCompose? = null) {
@@ -354,6 +364,7 @@ class SmsViewModel(
         _ui.update {
             it.copy(
                 screen = SmsScreen.Thread,
+                lastThreadId = conversation.threadId,
                 threadId = conversation.threadId,
                 threadAddress = conversation.address,
                 threadMessages = shown,
@@ -367,6 +378,14 @@ class SmsViewModel(
             )
         }
         viewModelScope.launch(Dispatchers.IO) { repository.markThreadRead(conversation.threadId) }
+    }
+
+    /** Notification tap. The thread may not be in the loaded list yet on a cold start; the next refresh fills it. */
+    fun openFromNotification(threadId: Long, address: String) {
+        val conversations = _ui.value.conversations
+        val known = conversations.firstOrNull { threadId > 0L && it.threadId == threadId }
+            ?: conversations.firstOrNull { address.isNotBlank() && PhoneNumbers.sameAddress(it.address, address) }
+        openThread(known ?: Conversation(threadId, address, "", 0L, 0, 0))
     }
 
     fun closeThread() {

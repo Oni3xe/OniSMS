@@ -7,6 +7,7 @@ import android.provider.Telephony
 import com.oni3xe.cybrsms.data.ConversationMetas
 import com.oni3xe.cybrsms.data.SmsInboxEvents
 import com.oni3xe.cybrsms.data.SmsRepository
+import com.oni3xe.cybrsms.notify.IncomingNotifier
 
 /** Default-SMS inbox hook: persist incoming SMS and notify the open UI. */
 class SmsDeliverReceiver : BroadcastReceiver() {
@@ -25,5 +26,6 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         if (thread > 0L) ConversationMetas.get(app).unarchiveBlocking(thread)
         repo.insertInbox(address, body, date, dateSent)
         SmsInboxEvents.notifyChanged()
+        runCatching { IncomingNotifier.post(app, address, body, hasImage = false, threadId = thread, date = date) }
     }
 }

@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
 import com.oni3xe.chromekit.ChamferShape
 import com.oni3xe.chromekit.Tokens
 import com.oni3xe.chromekit.theme.CybrTheme
@@ -31,14 +33,30 @@ import com.oni3xe.cybrsms.data.PhoneNumbers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Shown when a contact has no photo. The chromekit font, in the theme accent. */
-internal const val AVATAR_MARK = "[ X ]"
+/** Monogram for a contact without a photo: name initials, or # for a bare number; a stable theme colour. */
+internal object Monogram {
+    fun of(label: String, address: String): String {
+        val name = label.trim()
+        if (name.none { it.isLetter() }) return "#"
+        val words = name.split(SPACE).filter { w -> w.any { it.isLetterOrDigit() } }
+        if (words.isEmpty()) return "#"
+        val first = words.first().first { it.isLetterOrDigit() }
+        val last = if (words.size > 1) words.last().first { it.isLetterOrDigit() }.toString() else ""
+        return (first.toString() + last).uppercase()
+    }
+
+    /** Index into a palette of [size] theme colours, stable for an address across runs. */
+    fun slot(address: String, size: Int): Int = Math.floorMod(PhoneNumbers.normalize(address).hashCode(), size)
+
+    private val SPACE = Regex("\\s+")
+}
 
 @Composable
 fun HoloAvatar(
     address: String,
     allowContacts: Boolean,
     modifier: Modifier = Modifier,
+    label: String = address,
     edge: Dp = 40.dp,
 ) {
     val context = LocalContext.current.applicationContext
@@ -62,27 +80,28 @@ fun HoloAvatar(
     }
     val shape = ChamferShape(Tokens.Shape.CHAMFER_DP.dp)
     val colors = CybrTheme.tokens.colors
+    val palette = listOf(colors.red, colors.cyan, colors.gold, colors.green)
+    val accent = palette[Monogram.slot(address, palette.size)]
     val frame = load
     Box(
         modifier
             .size(edge)
             .clip(shape)
             .background(colors.surface2)
-            .border(Tokens.Shape.BORDER_DP.dp, colors.redDim, shape),
+            .border(Tokens.Shape.BORDER_DP.dp, if (frame is AvatarLoad.Photo) colors.redDim else accent.copy(alpha = 0.6f), shape),
         contentAlignment = Alignment.Center,
     ) {
         when (frame) {
             is AvatarLoad.Photo -> ContactPhoto(frame.image, Modifier.fillMaxSize())
-            AvatarLoad.Empty -> Text(
-                AVATAR_MARK,
-                style = CybrTheme.tokens.type.caption,
-                color = colors.red,
+            else -> Text(
+                Monogram.of(label, address),
+                style = CybrTheme.tokens.type.label.copy(fontSize = (edge.value * 0.4f).sp),
+                color = accent,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.padding(horizontal = 2.dp),
+                modifier = Modifier.testTag("monogram"),
             )
-            AvatarLoad.Pending -> Unit
         }
     }
 }

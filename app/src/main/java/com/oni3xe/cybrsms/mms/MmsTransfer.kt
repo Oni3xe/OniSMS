@@ -16,6 +16,7 @@ import com.oni3xe.cybrsms.data.MmsImageBudget
 import com.oni3xe.cybrsms.data.MmsPdu
 import com.oni3xe.cybrsms.data.MmsRepository
 import com.oni3xe.cybrsms.data.SmsInboxEvents
+import com.oni3xe.cybrsms.notify.IncomingNotifier
 import com.oni3xe.cybrsms.sms.MmsStatusReceiver
 import com.oni3xe.cybrsms.sms.holdsDefaultSmsRole
 import java.io.File
@@ -143,12 +144,19 @@ internal object MmsTransfer {
 
     private fun storeRetrieved(context: Context, message: MmsPdu.Message, fromHint: String) {
         val address = message.from.ifBlank { fromHint }.substringBefore('/').substringBefore(';').trim()
+        var thread = 0L
         if (address.isNotBlank()) {
-            val thread = MmsRepository.threadId(context, address)
+            thread = MmsRepository.threadId(context, address)
             if (thread > 0L) ConversationMetas.get(context).unarchiveBlocking(thread)
         }
         val id = MmsRepository(context).insertRetrieved(message, fromHint)
-        if (id > 0L) SmsInboxEvents.notifyChanged()
+        if (id > 0L) {
+            SmsInboxEvents.notifyChanged()
+            val text = message.text.ifBlank { message.subject }
+            runCatching {
+                IncomingNotifier.post(context, address, text, hasImage = message.image != null, threadId = thread, date = System.currentTimeMillis())
+            }
+        }
     }
 
     fun prepare(context: Context, uri: Uri): ByteArray? {

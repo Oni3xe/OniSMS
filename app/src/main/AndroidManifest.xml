@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.RECEIVE_MMS" />
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
+    <!-- Android 13+: runtime prompt for new-message alerts. Declining only turns the alerts off. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Gallery save on API 26-28. API 29+ uses MediaStore without this permission. -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -79,6 +81,10 @@
                 <action android:name="com.oni3xe.cybrsms.action.MMS_DOWNLOADED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".notify.QuickReplyReceiver"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
