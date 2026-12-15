@@ -26,7 +26,7 @@ Not supported: group MMS, RCS, and video or audio attachments.
 
 ## Install
 
-APKs will be published on the [GitHub releases](https://github.com/Oni3xe/OniSMS/releases) page. F-Droid and Play Store releases are planned.
+Download the latest APK from the [GitHub releases page](https://github.com/Oni3xe/OniSMS/releases/latest). F-Droid and Play Store releases are planned.
 
 Runs on Android 8.0+ (minSdk 26). To send and receive, set OniSMS as your default SMS app when it asks.
 
