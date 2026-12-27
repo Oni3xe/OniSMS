@@ -83,8 +83,9 @@ class MmsRepository(private val context: Context) {
     }
 
     fun insertRetrieved(message: MmsPdu.Message, fromHint: String): Long {
-        val from = message.from.ifBlank { fromHint }.trim()
-        if (from.isBlank()) return 0L
+        // Never drop a retrieved message for a missing sender: fall back to the notification's
+        // sender, then to "Unknown".
+        val from = senderOf(message.from, fromHint)
         val image = message.image
         val text = message.text.ifBlank { message.subject }
         val date = if (message.dateSeconds > 0L) message.dateSeconds else System.currentTimeMillis() / 1000L
@@ -387,6 +388,18 @@ class MmsRepository(private val context: Context) {
         if (date in 1L until 1_000_000_000_000L) date * 1000L else date
 
     companion object {
+        /** Sender stored when neither the retrieved PDU nor the notification names one. */
+        const val UNKNOWN_SENDER = "Unknown"
+
+        /** PDU sender, else the notification sender, else [UNKNOWN_SENDER]. Strips "/TYPE=PLMN" suffixes. */
+        fun senderOf(from: String, hint: String): String =
+            usableAddress(from) ?: usableAddress(hint) ?: UNKNOWN_SENDER
+
+        private fun usableAddress(raw: String): String? {
+            val cleaned = raw.substringBefore('/').substringBefore(';').trim()
+            return cleaned.takeUnless { it.isBlank() || it.equals("insert-address-token", ignoreCase = true) }
+        }
+
         fun threadId(context: Context, address: String): Long =
             runCatching { Telephony.Threads.getOrCreateThreadId(context, address) }.getOrDefault(0L)
 

@@ -29,6 +29,7 @@ internal object MmsTransfer {
     const val EXTRA_PATH = "path"
     const val EXTRA_FROM = "from_addr"
     const val EXTRA_URI = "pdu_uri"
+    const val EXTRA_TX = "tx_token"
 
     fun handlePush(context: Context, intent: Intent) {
         if (Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION != intent.action) return
@@ -42,7 +43,8 @@ internal object MmsTransfer {
         val nowSeconds = System.currentTimeMillis() / 1000L
         if (message.expiryAbsolute > 0L && message.expiryAbsolute < nowSeconds) return
         val token = MmsTx.token(message.transactionId, raw)
-        if (MmsTx.seen(context, token)) return
+        // Stored already, or a download for this transaction is still running: skip the duplicate push.
+        if (MmsTx.seen(context, token) || !MmsTx.begin(token)) return
         val file = MmsRepository.pduFile(context, "dl-${System.currentTimeMillis()}.mms")
         if (!file.exists()) file.writeBytes(ByteArray(0))
         val uri = MmsFiles.uri(context, file)
@@ -51,6 +53,7 @@ internal object MmsTransfer {
             putExtra(EXTRA_PATH, file.absolutePath)
             putExtra(EXTRA_FROM, message.from)
             putExtra(EXTRA_URI, uri.toString())
+            putExtra(EXTRA_TX, token)
         }
         try {
             context.systemSmsManager().downloadMultimediaMessage(
@@ -60,26 +63,34 @@ internal object MmsTransfer {
                 null,
                 pending,
             )
-            MmsTx.mark(context, token)
+            // Marked as seen only once onDownloaded stores it.
         } catch (_: Throwable) {
+            MmsTx.end(token)
             MmsFiles.revoke(context, uri)
             file.delete()
         }
     }
 
     fun onDownloaded(context: Context, intent: Intent, code: Int) {
-        val path = intent.getStringExtra(EXTRA_PATH) ?: return
-        val from = intent.getStringExtra(EXTRA_FROM).orEmpty()
-        release(context, intent)
-        val file = File(path)
+        val path = intent.getStringExtra(EXTRA_PATH)
+        val token = intent.getStringExtra(EXTRA_TX)
+        var stored = false
         try {
+            if (path == null) return
+            val from = intent.getStringExtra(EXTRA_FROM).orEmpty()
             if (code != Activity.RESULT_OK) return
-            val bytes = runCatching { file.readBytes() }.getOrNull() ?: return
+            // Read the downloaded PDU before release() deletes the file.
+            val bytes = runCatching { File(path).readBytes() }.getOrNull() ?: return
             if (bytes.isEmpty()) return
             val message = MmsPdu.parse(bytes) ?: return
-            storeRetrieved(context, message, from)
+            stored = storeRetrieved(context, message, from)
         } finally {
-            file.delete()
+            release(context, intent)
+            if (!token.isNullOrBlank()) {
+                // Only a stored message blocks later redeliveries; a failed download stays retryable.
+                if (stored) MmsTx.mark(context, token)
+                MmsTx.end(token)
+            }
         }
     }
 
@@ -142,8 +153,9 @@ internal object MmsTransfer {
         Telephony.Mms.MESSAGE_BOX_FAILED
     }
 
-    private fun storeRetrieved(context: Context, message: MmsPdu.Message, fromHint: String) {
-        val address = message.from.ifBlank { fromHint }.substringBefore('/').substringBefore(';').trim()
+    /** Stores a retrieved MMS; true when it was inserted into the inbox. */
+    private fun storeRetrieved(context: Context, message: MmsPdu.Message, fromHint: String): Boolean {
+        val address = MmsRepository.senderOf(message.from, fromHint)
         var thread = 0L
         if (address.isNotBlank()) {
             thread = MmsRepository.threadId(context, address)
@@ -157,6 +169,7 @@ internal object MmsTransfer {
                 IncomingNotifier.post(context, address, text, hasImage = message.image != null, threadId = thread, date = System.currentTimeMillis())
             }
         }
+        return id > 0L
     }
 
     fun prepare(context: Context, uri: Uri): ByteArray? {
